@@ -31,7 +31,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     private var pinBtn: NSButton!
     private var lockBtn: NSButton!
     private var statusItem: NSStatusItem!
-    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyLeftRef: EventHotKeyRef?
+    private var hotKeyRightRef: EventHotKeyRef?
 
     private var isPinned = true
     private var isLocked = false
@@ -345,7 +346,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         if let btn = statusItem.button {
             btn.title = "●"
             btn.font = NSFont.systemFont(ofSize: 9)
-            btn.toolTip = "行情监控（左键显示/隐藏，右键菜单，老板键 ⌥B）"
+            btn.toolTip = "行情监控（左键显示/隐藏，右键菜单，老板键 ⌥← / ⌥→）"
             btn.action = #selector(statusItemClicked(_:))
             btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
             btn.target = self
@@ -355,7 +356,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         if let ev = NSApp.currentEvent, ev.type == .rightMouseUp {
             let menu = NSMenu()
-            let t1 = NSMenuItem(title: isHiddenByUser ? "显示窗口 (⌥B)" : "隐藏窗口 (⌥B)", action: #selector(toggleVisibility), keyEquivalent: "")
+            let t1 = NSMenuItem(title: isHiddenByUser ? "显示窗口 (⌥← / ⌥→)" : "隐藏窗口 (⌥← / ⌥→)", action: #selector(toggleVisibility), keyEquivalent: "")
             t1.target = self; menu.addItem(t1)
             let t2 = NSMenuItem(title: binanceEngine.alertMode == "off" ? "开启异动提醒" : "静音异动提醒", action: #selector(toggleMute), keyEquivalent: "")
             t2.target = self; menu.addItem(t2)
@@ -404,7 +405,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     private func setupGlobalHotKey() {
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4D4B5431), id: 1) // 'MKT1'
+        let hotKeyLeftID = EventHotKeyID(signature: OSType(0x4D4B5431), id: 1)  // 'MKT1'
+        let hotKeyRightID = EventHotKeyID(signature: OSType(0x4D4B5431), id: 2)
         var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let ptr = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(GetApplicationEventTarget(), { _, _, userData -> OSStatus in
@@ -413,7 +415,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             DispatchQueue.main.async { del.toggleVisibility() }
             return noErr
         }, 1, &eventSpec, ptr, nil)
-        RegisterEventHotKey(UInt32(kVK_ANSI_B), UInt32(optionKey), hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+        RegisterEventHotKey(UInt32(kVK_LeftArrow), UInt32(optionKey), hotKeyLeftID, GetApplicationEventTarget(), 0, &hotKeyLeftRef)
+        RegisterEventHotKey(UInt32(kVK_RightArrow), UInt32(optionKey), hotKeyRightID, GetApplicationEventTarget(), 0, &hotKeyRightRef)
     }
 
     private func fireAlert(sym: String, pct: Double, base: Double, cur: Double, extraCount: Int) {
