@@ -64,14 +64,24 @@ class AShareEngine {
     private var watchlist: [String] = []
     private var lastNames: [String: String] = [:]
     private var isFetching = false
+    private var fetchStartTs: TimeInterval = 0
 
-    private let session: URLSession = {
+    private var session: URLSession = AShareEngine.makeSession()
+
+    private static func makeSession() -> URLSession {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 8.0
         cfg.timeoutIntervalForResource = 10.0
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: cfg)
-    }()
+    }
+
+    func resetSession() {
+        session.invalidateAndCancel()
+        session = AShareEngine.makeSession()
+        isFetching = false
+        fetchStartTs = 0
+    }
 
     var onUpdate: ((ASharePayload, AStockQuote?) -> Void)?
 
@@ -120,13 +130,21 @@ class AShareEngine {
     }
 
     func fetchQuotes() {
-        guard !isFetching else { return }
+        let nowTs = Date().timeIntervalSince1970
+        if isFetching {
+            if (nowTs - fetchStartTs) > 12.0 {
+                resetSession()
+            } else {
+                return
+            }
+        }
         if watchlist.isEmpty {
             let df = DateFormatter(); df.dateFormat = "HH:mm:ss"
             onUpdate?(ASharePayload(marketState: "", updatedAt: df.string(from: Date()), stocks: []), nil)
             return
         }
         isFetching = true
+        fetchStartTs = nowTs
 
         var reqCodes = watchlist
         if !reqCodes.contains("sz399006") { reqCodes.append("sz399006") }
@@ -266,20 +284,30 @@ class BinanceEngine {
     private var recentAlerted: [String: TimeInterval] = [:]
     private var lastCacheSaveTs: TimeInterval = 0
     private var isPolling = false
+    private var pollStartTs: TimeInterval = 0
 
     private var cacheURL: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: "/tmp")
         return caches.appendingPathComponent("com.local.marketmonitor.cache.json")
     }
 
-    private let session: URLSession = {
+    private var session: URLSession = BinanceEngine.makeSession()
+
+    private static func makeSession() -> URLSession {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 15.0
+        cfg.timeoutIntervalForRequest = 12.0
         cfg.timeoutIntervalForResource = 15.0
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.urlCache = nil
         return URLSession(configuration: cfg)
-    }()
+    }
+
+    func resetSession() {
+        session.invalidateAndCancel()
+        session = BinanceEngine.makeSession()
+        isPolling = false
+        pollStartTs = 0
+    }
 
     var onUpdate: ((CryptoPayload, Double?, Double?) -> Void)?
     var onAlert: ((String, Double, Double, Double, Int) -> Void)?
@@ -323,8 +351,16 @@ class BinanceEngine {
     }
 
     func pollAllPrices() {
-        guard !isPolling else { return }
+        let nowTs = Date().timeIntervalSince1970
+        if isPolling {
+            if (nowTs - pollStartTs) > 16.0 {
+                resetSession()
+            } else {
+                return
+            }
+        }
         isPolling = true
+        pollStartTs = nowTs
         guard let url = URL(string: "https://fapi.binance.com/fapi/v1/ticker/price") else {
             isPolling = false
             return

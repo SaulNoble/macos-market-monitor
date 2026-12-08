@@ -63,6 +63,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         setupWindow()
         wireEngines()
 
+        // 监听系统休眠唤醒，自动重建网络连接并恢复刷新
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleSystemWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+
         ashareEngine.fetchQuotes()
         binanceEngine.fetchActiveSymbols()
         binanceEngine.pollAllPrices()
@@ -317,7 +325,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
     // MARK: - Actions, Menu Bar & Boss Key (Option + B)
 
+    @objc private func handleSystemWake() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self = self else { return }
+            self.ashareEngine.resetSession()
+            self.binanceEngine.resetSession()
+            self.ashareEngine.fetchQuotes()
+            self.binanceEngine.pollAllPrices()
+            if !self.isHiddenByUser {
+                self.panel.orderFrontRegardless()
+            }
+        }
+    }
+
     @objc private func manualRefresh() {
+        ashareEngine.resetSession()
+        binanceEngine.resetSession()
         ashareEngine.fetchQuotes()
         binanceEngine.pollAllPrices()
     }
