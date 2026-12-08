@@ -7,7 +7,14 @@
   window.postNative = postNative;
 
   // ---------------- A 股区域 ----------------
+  const ashareSec = document.querySelector('.ashare-sec');
   const ashareTitle = document.getElementById('ashareTitle');
+
+  window.__setAShareVisible = (visible) => {
+    if (ashareSec) {
+      ashareSec.style.display = visible ? 'flex' : 'none';
+    }
+  };
   const ashareStatus = document.getElementById('ashareStatus');
   const ashareGrid = document.getElementById('ashareGrid');
   const addStockBtn = document.getElementById('addStockBtn');

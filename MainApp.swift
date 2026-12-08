@@ -39,6 +39,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     private var isLocked = false
     private var isHiddenByUser = false
     private var isWebLoaded = false
+    private var forceShowAShare = false
+    private var ashareVisible = true
 
     private let ashareEngine = AShareEngine()
     private let binanceEngine = BinanceEngine()
@@ -51,7 +53,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     private var bannerResetWork: DispatchWorkItem?
     private var activityToken: NSObjectProtocol?
 
-    private let frameKey = "UnifiedMarketWindowFrameV8"
+    private let frameKey = "UnifiedMarketWindowFrameV9"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         activityToken = ProcessInfo.processInfo.beginActivity(
@@ -71,7 +73,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             object: nil
         )
 
-        ashareEngine.fetchQuotes()
+        updateAShareVisibility(adjustHeight: false)
+        if ashareVisible { ashareEngine.fetchQuotes() }
         binanceEngine.fetchActiveSymbols()
         binanceEngine.pollAllPrices()
 
@@ -82,9 +85,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         RunLoop.main.add(ct, forMode: .common)
         cryptoTimer = ct
 
-        // A 股交易时段 3 秒一刷，休市每 15 秒一刷
+        // A 股交易时段 3 秒一刷，15:01 后自动隐藏并停止拉取
         let at = Timer(timeInterval: 3.0, repeats: true) { [weak self] _ in
             guard let self = self else { return }
+            self.updateAShareVisibility(adjustHeight: true)
+            guard self.ashareVisible else { return }
             self.ashareTickCount += 1
             if self.ashareEngine.isTradingTime() || self.ashareTickCount % 5 == 0 {
                 self.ashareEngine.fetchQuotes()
@@ -160,8 +165,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     private func setupWindow() {
+        ashareVisible = forceShowAShare || ashareEngine.isAShareActiveHours()
         let width: CGFloat = 278
-        let height: CGFloat = 336
+        let height: CGFloat = ashareVisible ? 336 : 226
         let headerH: CGFloat = 26
 
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
@@ -277,6 +283,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isWebLoaded = true
+        webView.evaluateJavaScript("window.__setAShareVisible && window.__setAShareVisible(\(ashareVisible ? "true" : "false"));", completionHandler: nil)
         if let a = lastAShareJSON {
             webView.evaluateJavaScript("window.__updateAshare && window.__updateAshare(\(a));", completionHandler: nil)
         }
@@ -325,12 +332,45 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
     // MARK: - Actions, Menu Bar & Boss Key (Option + B)
 
+    private func updateAShareVisibility(adjustHeight: Bool) {
+        let shouldShow = forceShowAShare || ashareEngine.isAShareActiveHours()
+        cybLabel.isHidden = !shouldShow
+        guard shouldShow != ashareVisible else { return }
+        ashareVisible = shouldShow
+
+        if isWebLoaded {
+            webView.evaluateJavaScript("window.__setAShareVisible && window.__setAShareVisible(\(shouldShow ? "true" : "false"));", completionHandler: nil)
+        }
+
+        if adjustHeight {
+            let delta: CGFloat = 110
+            var f = panel.frame
+            if shouldShow {
+                f.size.height = max(280, f.size.height + delta)
+            } else {
+                f.size.height = max(200, f.size.height - delta)
+            }
+            panel.setFrame(f, display: true, animate: false)
+            saveFrame()
+        }
+
+        if shouldShow {
+            ashareEngine.fetchQuotes()
+        }
+    }
+
+    @objc private func toggleForceAShare() {
+        forceShowAShare.toggle()
+        updateAShareVisibility(adjustHeight: true)
+    }
+
     @objc private func handleSystemWake() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self = self else { return }
+            self.updateAShareVisibility(adjustHeight: true)
             self.ashareEngine.resetSession()
             self.binanceEngine.resetSession()
-            self.ashareEngine.fetchQuotes()
+            if self.ashareVisible { self.ashareEngine.fetchQuotes() }
             self.binanceEngine.pollAllPrices()
             if !self.isHiddenByUser {
                 self.panel.orderFrontRegardless()
@@ -339,9 +379,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     @objc private func manualRefresh() {
+        updateAShareVisibility(adjustHeight: true)
         ashareEngine.resetSession()
         binanceEngine.resetSession()
-        ashareEngine.fetchQuotes()
+        if ashareVisible { ashareEngine.fetchQuotes() }
         binanceEngine.pollAllPrices()
     }
     @objc private func closeApp() { NSApp.terminate(nil) }
@@ -384,6 +425,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             t1.target = self; menu.addItem(t1)
             let tHK = NSMenuItem(title: hotKeyEnabled ? "暂停 ←/→ 老板键" : "启用 ←/→ 老板键", action: #selector(toggleHotKeyEnabled), keyEquivalent: "")
             tHK.target = self; menu.addItem(tHK)
+            let tAS = NSMenuItem(title: forceShowAShare ? "A股区: 恢复自动(15:00关)" : "A股区: 强制显示", action: #selector(toggleForceAShare), keyEquivalent: "")
+            tAS.target = self; menu.addItem(tAS)
             let t2 = NSMenuItem(title: binanceEngine.alertMode == "off" ? "开启异动提醒" : "静音异动提醒", action: #selector(toggleMute), keyEquivalent: "")
             t2.target = self; menu.addItem(t2)
             let tLock = NSMenuItem(title: isLocked ? "解锁窗口位置" : "锁定窗口位置", action: #selector(toggleLock), keyEquivalent: "")
