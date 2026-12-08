@@ -51,7 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     private var bannerResetWork: DispatchWorkItem?
     private var activityToken: NSObjectProtocol?
 
-    private let frameKey = "UnifiedMarketWindowFrameV7"
+    private let frameKey = "UnifiedMarketWindowFrameV8"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         activityToken = ProcessInfo.processInfo.beginActivity(
@@ -160,9 +160,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     private func setupWindow() {
-        let width: CGFloat = 224
-        let height: CGFloat = 246
-        let headerH: CGFloat = 24
+        let width: CGFloat = 278
+        let height: CGFloat = 336
+        let headerH: CGFloat = 26
 
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
             ?? NSScreen.main ?? NSScreen.screens.first
@@ -207,27 +207,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         divider.layer?.backgroundColor = NSColor(calibratedWhite: 0.89, alpha: 1.0).cgColor
         headerBar.addSubview(divider)
 
-        statusDot = NSView(frame: NSRect(x: 6, y: 9.5, width: 5, height: 5))
+        statusDot = NSView(frame: NSRect(x: 8, y: 10, width: 6, height: 6))
         statusDot.wantsLayer = true
-        statusDot.layer?.cornerRadius = 2.5
+        statusDot.layer?.cornerRadius = 3.0
         statusDot.layer?.backgroundColor = NSColor.systemOrange.cgColor
         headerBar.addSubview(statusDot)
 
         btcLabel = NSTextField(labelWithString: "BTC ...")
-        btcLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        btcLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .bold)
         btcLabel.textColor = NSColor(calibratedWhite: 0.12, alpha: 1)
-        btcLabel.frame = NSRect(x: 14, y: 3.5, width: 84, height: 17)
+        btcLabel.frame = NSRect(x: 18, y: 4, width: 98, height: 18)
         headerBar.addSubview(btcLabel)
 
         cybLabel = NSTextField(labelWithString: "创 ...")
-        cybLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        cybLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .bold)
         cybLabel.textColor = NSColor(calibratedWhite: 0.30, alpha: 1)
-        cybLabel.frame = NSRect(x: 99, y: 3.5, width: 86, height: 17)
+        cybLabel.frame = NSRect(x: 118, y: 4, width: 106, height: 18)
         headerBar.addSubview(cybLabel)
 
-        let closeBtn = makeBtn("×", x: rect.width - 15, action: #selector(closeApp), size: 11)
-        let hideBtn = makeBtn("−", x: rect.width - 28, action: #selector(toggleVisibility), size: 11)
-        let reloadBtn = makeBtn("↻", x: rect.width - 41, action: #selector(manualRefresh), size: 10)
+        let closeBtn = makeBtn("×", x: rect.width - 18, action: #selector(closeApp), size: 12)
+        let hideBtn = makeBtn("−", x: rect.width - 34, action: #selector(toggleVisibility), size: 12)
+        let reloadBtn = makeBtn("↻", x: rect.width - 50, action: #selector(manualRefresh), size: 11)
         pinBtn = makeBtn("📌", x: -100, action: #selector(togglePin), size: 8)
         lockBtn = makeBtn("🔓", x: -100, action: #selector(toggleLock), size: 8)
         for b in [closeBtn, hideBtn, reloadBtn] {
@@ -247,7 +247,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         webView.autoresizingMask = [.width, .height]
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
-        webView.pageZoom = 0.62
+        webView.pageZoom = 0.86
 
         let htmlURL = Bundle.main.url(forResource: "ui", withExtension: "html")
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("ui.html")
@@ -265,7 +265,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     private func makeBtn(_ title: String, x: CGFloat, action: Selector, size: CGFloat) -> NSButton {
-        let b = NSButton(frame: NSRect(x: x, y: 3, width: 13, height: 17))
+        let b = NSButton(frame: NSRect(x: x, y: 3, width: 16, height: 19))
         b.title = title
         b.isBordered = false
         b.font = NSFont.systemFont(ofSize: size, weight: .medium)
@@ -422,7 +422,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
             ?? NSScreen.main ?? NSScreen.screens.first
         let screen = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let rect = NSRect(x: screen.maxX - 224 - 12, y: screen.minY + 12, width: 224, height: 246)
+        let rect = NSRect(x: screen.maxX - 278 - 12, y: screen.minY + 12, width: 278, height: 336)
         panel.setFrame(rect, display: true)
         isHiddenByUser = false
         panel.orderFrontRegardless()
