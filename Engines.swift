@@ -36,6 +36,7 @@ struct BinancePriceItem: Decodable {
 struct Binance24hrItem: Decodable {
     let symbol: String
     let quoteVolume: String
+    let count: Int?
 }
 
 struct HistPoint: Codable {
@@ -297,6 +298,7 @@ class BinanceEngine {
     private var isPolling = false
     private var pollStartTs: TimeInterval = 0
     private var useVisionFallback = false
+    private var activeSourceTag = ""
     private var lastFapiRetryTs: TimeInterval = 0
 
     private var cacheURL: URL {
@@ -349,13 +351,34 @@ class BinanceEngine {
     }
 
     func fetchActiveSymbols() {
-        guard let url = URL(string: "https://fapi.binance.com/fapi/v1/ticker/24hr") else { return }
-        session.dataTask(with: url) { [weak self] data, _, _ in
-            guard let self = self,
-                  let data = data,
-                  let rows = try? JSONDecoder().decode([Binance24hrItem].self, from: data) else { return }
+        let urlStr = useVisionFallback
+            ? "https://data-api.binance.vision/api/v3/ticker/24hr"
+            : "https://fapi.binance.com/fapi/v1/ticker/24hr"
+        fetchActiveSymbolsFrom(urlStr: urlStr, allowFallback: !useVisionFallback)
+    }
+
+    private func fetchActiveSymbolsFrom(urlStr: String, allowFallback: Bool) {
+        guard let url = URL(string: urlStr) else { return }
+        session.dataTask(with: url) { [weak self] data, _, error in
+            guard let self = self else { return }
+            if error != nil || data == nil {
+                if allowFallback {
+                    self.fetchActiveSymbolsFrom(urlStr: "https://data-api.binance.vision/api/v3/ticker/24hr", allowFallback: false)
+                }
+                return
+            }
+            guard let data = data,
+                  let rows = try? JSONDecoder().decode([Binance24hrItem].self, from: data) else {
+                if allowFallback {
+                    self.fetchActiveSymbolsFrom(urlStr: "https://data-api.binance.vision/api/v3/ticker/24hr", allowFallback: false)
+                }
+                return
+            }
+            // 严格过滤低流动性/已下架僵尸币：24h 成交额 > 50 万 USDT 且成交笔数 > 200
             let set = Set(rows.filter {
-                $0.symbol.hasSuffix("USDT") && !$0.symbol.contains("_") && (Double($0.quoteVolume) ?? 0) > 100_000
+                let vol = Double($0.quoteVolume) ?? 0
+                let cnt = $0.count ?? 999
+                return $0.symbol.hasSuffix("USDT") && !$0.symbol.contains("_") && vol >= 500_000 && cnt >= 200
             }.map { $0.symbol })
             DispatchQueue.main.async {
                 if !set.isEmpty { self.activeSymbols = set }
@@ -428,8 +451,19 @@ class BinanceEngine {
             }
 
             let now = Date().timeIntervalSince1970
+            let srcTag = urlStr.contains("vision") ? "vision" : "fapi"
             DispatchQueue.main.async {
                 self.isPolling = false
+                if !self.activeSourceTag.isEmpty && self.activeSourceTag != srcTag {
+                    // 切换数据源（合约<->现货）时清空历史并重拉活跃列表，避免跨源价差导致假涨跌
+                    self.history.removeAll()
+                    self.activeSymbols.removeAll()
+                    self.fetchActiveSymbols()
+                }
+                self.activeSourceTag = srcTag
+                if self.activeSymbols.isEmpty {
+                    self.fetchActiveSymbols()
+                }
                 self.processSnapshot(list, now: now)
             }
         }.resume()
@@ -445,11 +479,15 @@ class BinanceEngine {
         for row in list {
             let sym = row.symbol
             guard sym.hasSuffix("USDT"), !sym.contains("_") else { continue }
-            if !activeSymbols.isEmpty && !activeSymbols.contains(sym) && sym != "BTCUSDT" { continue }
+            if !activeSymbols.isEmpty && !activeSymbols.contains(sym) && sym != "BTCUSDT" && sym != "CKBUSDT" { continue }
             guard let price = Double(row.price), price > 0 else { continue }
 
             var hist = history[sym] ?? []
             hist.removeAll { (now - $0.ts) > (changeWindowSec + 6.0) }
+            // 过滤单步异常跳变（如脏价/下架归零）
+            if let lastP = hist.last?.price, lastP > 0, abs(price - lastP) / lastP > 0.50 {
+                hist.removeAll()
+            }
 
             let recent10 = hist.filter { (now - $0.ts) <= (alertWindowSec + 2.5) }
             if let min10 = recent10.min(by: { $0.price < $1.price }), min10.price > 0 {
