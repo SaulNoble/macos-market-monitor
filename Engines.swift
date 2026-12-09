@@ -296,6 +296,8 @@ class BinanceEngine {
     private var lastCacheSaveTs: TimeInterval = 0
     private var isPolling = false
     private var pollStartTs: TimeInterval = 0
+    private var useVisionFallback = false
+    private var lastFapiRetryTs: TimeInterval = 0
 
     private var cacheURL: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: "/tmp")
@@ -306,8 +308,8 @@ class BinanceEngine {
 
     private static func makeSession() -> URLSession {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 12.0
-        cfg.timeoutIntervalForResource = 15.0
+        cfg.timeoutIntervalForRequest = 4.5
+        cfg.timeoutIntervalForResource = 6.0
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.urlCache = nil
         return URLSession(configuration: cfg)
@@ -364,7 +366,7 @@ class BinanceEngine {
     func pollAllPrices() {
         let nowTs = Date().timeIntervalSince1970
         if isPolling {
-            if (nowTs - pollStartTs) > 16.0 {
+            if (nowTs - pollStartTs) > 10.0 {
                 resetSession()
             } else {
                 return
@@ -372,24 +374,62 @@ class BinanceEngine {
         }
         isPolling = true
         pollStartTs = nowTs
-        guard let url = URL(string: "https://fapi.binance.com/fapi/v1/ticker/price") else {
+
+        // 若处于直连备用模式，每 60 秒尝试切回 fapi 合约源
+        if useVisionFallback && (nowTs - lastFapiRetryTs) > 60.0 {
+            useVisionFallback = false
+            lastFapiRetryTs = nowTs
+        }
+
+        let primaryURL = useVisionFallback
+            ? "https://data-api.binance.vision/api/v3/ticker/price"
+            : "https://fapi.binance.com/fapi/v1/ticker/price"
+
+        fetchPriceList(urlStr: primaryURL, allowFallback: !useVisionFallback)
+    }
+
+    private func fetchPriceList(urlStr: String, allowFallback: Bool) {
+        guard let url = URL(string: urlStr) else {
             isPolling = false
             return
         }
 
         session.dataTask(with: url) { [weak self] data, _, error in
             guard let self = self else { return }
-            defer { DispatchQueue.main.async { self.isPolling = false } }
 
             if let error = error {
-                DispatchQueue.main.async { self.onError?(error.localizedDescription) }
+                if allowFallback {
+                    DispatchQueue.main.async {
+                        self.useVisionFallback = true
+                        self.lastFapiRetryTs = Date().timeIntervalSince1970
+                        self.fetchPriceList(urlStr: "https://data-api.binance.vision/api/v3/ticker/price", allowFallback: false)
+                    }
+                    return
+                }
+                DispatchQueue.main.async {
+                    self.isPolling = false
+                    self.onError?(error.localizedDescription)
+                }
                 return
             }
+
             guard let data = data,
-                  let list = try? JSONDecoder().decode([BinancePriceItem].self, from: data) else { return }
+                  let list = try? JSONDecoder().decode([BinancePriceItem].self, from: data) else {
+                if allowFallback {
+                    DispatchQueue.main.async {
+                        self.useVisionFallback = true
+                        self.lastFapiRetryTs = Date().timeIntervalSince1970
+                        self.fetchPriceList(urlStr: "https://data-api.binance.vision/api/v3/ticker/price", allowFallback: false)
+                    }
+                    return
+                }
+                DispatchQueue.main.async { self.isPolling = false }
+                return
+            }
 
             let now = Date().timeIntervalSince1970
             DispatchQueue.main.async {
+                self.isPolling = false
                 self.processSnapshot(list, now: now)
             }
         }.resume()

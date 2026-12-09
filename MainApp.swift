@@ -292,6 +292,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         }
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isWebLoaded = false
+        let htmlURL = Bundle.main.url(forResource: "ui", withExtension: "html")
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("ui.html")
+        webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         switch message.name {
         case "searchStock":
