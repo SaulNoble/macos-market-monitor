@@ -130,7 +130,7 @@ class AShareEngine {
         return (hm >= 915 && hm <= 1135) || (hm >= 1255 && hm <= 1501)
     }
 
-    /// 盘中展示时段：工作日 09:15 ~ 15:01（15:01 后及周末自动隐藏 A 股区）
+    /// 盘中展示时段：工作日 09:00 ~ 15:05
     func isAShareActiveHours() -> Bool {
         let cal = Calendar(identifier: .gregorian)
         let now = Date()
@@ -138,7 +138,7 @@ class AShareEngine {
         guard let wd = comps.weekday, wd >= 2 && wd <= 6,
               let h = comps.hour, let m = comps.minute else { return false }
         let hm = h * 100 + m
-        return hm >= 915 && hm <= 1501
+        return hm >= 900 && hm <= 1505
     }
 
     func fetchQuotes() {
